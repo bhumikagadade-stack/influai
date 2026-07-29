@@ -1,0 +1,186 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Platform {
+  INSTAGRAM
+  YOUTUBE
+  TIKTOK
+  TWITTER
+  LINKEDIN
+}
+
+enum PostType {
+  IMAGE
+  VIDEO
+  CAROUSEL
+  REEL
+  TEXT
+}
+
+enum JobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum ImpactLevel {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+model User {
+  id                String             @id @default(uuid())
+  externalId        String             @unique // Clerk User ID
+  email             String             @unique
+  name              String?
+  avatar            String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  socialAccounts    SocialAccount[]
+  analysisJobs      AnalysisJob[]
+  historicalReports HistoricalReport[]
+
+  @@index([externalId])
+}
+
+model SocialAccount {
+  id           String        @id @default(uuid())
+  userId       String
+  platform     Platform
+  handle       String
+  accessToken  String?
+  refreshToken String?
+  expiresAt    DateTime?
+  avatarUrl    String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  posts        Post[]
+  analysisJobs AnalysisJob[]
+
+  @@unique([userId, platform, handle])
+  @@index([userId])
+}
+
+model Post {
+  id              String        @id @default(uuid())
+  socialAccountId String
+  externalPostId  String
+  platform        Platform
+  caption         String?       @db.Text
+  postType        PostType
+  publishedAt     DateTime
+  mediaUrl        String?
+  permalink       String?
+  length          Int           @default(0) // Caption char count or video duration
+  hashtagCount    Int           @default(0)
+  visualPattern   String?       // E.g., "Talking Head", "Infographic", "B-Roll + Voiceover"
+  createdAt       DateTime      @default(now())
+
+  socialAccount   SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  metrics         PostMetric[]
+
+  @@unique([socialAccountId, externalPostId])
+  @@index([socialAccountId, publishedAt])
+}
+
+model PostMetric {
+  id               String   @id @default(uuid())
+  postId           String
+  impressions      Int      @default(0)
+  reach            Int      @default(0)
+  likes            Int      @default(0)
+  comments         Int      @default(0)
+  shares           Int      @default(0)
+  saves            Int      @default(0)
+  videoViews       Int      @default(0)
+  watchTimeSeconds Float    @default(0)
+  engagementRate   Float    @default(0)
+  viralScore       Float    @default(0)
+  fetchedAt        DateTime @default(now())
+
+  post             Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId, fetchedAt])
+}
+
+model AnalysisJob {
+  id              String             @id @default(uuid())
+  userId          String
+  socialAccountId String
+  status          JobStatus          @default(PENDING)
+  progress        Int                @default(0)
+  errorMessage    String?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime           @default(now())
+
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  socialAccount   SocialAccount      @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  patternResult   PatternResult?
+  reports         HistoricalReport[]
+
+  @@index([userId, status])
+  @@index([socialAccountId])
+}
+
+model PatternResult {
+  id                String           @id @default(uuid())
+  analysisJobId     String           @unique
+  bestPostingTime   String           // E.g. "18:00 EST"
+  bestWeekday       String           // E.g. "Thursday"
+  bestCaptionLength Int              // E.g. 140 chars
+  bestHashtagCount  Int              // E.g. 5 hashtags
+  bestContentType   PostType
+  bestVisualPattern String           // E.g. "Dynamic Talking Head + Captions"
+  confidenceScore   Float            // E.g. 94.5
+  clusterData       Json             // K-Means clusters summary JSON
+  featureImportance Json             // Feature importance breakdown JSON
+  createdAt         DateTime         @default(now())
+
+  analysisJob       AnalysisJob      @relation(fields: [analysisJobId], references: [id], onDelete: Cascade)
+  recommendations   Recommendation[]
+
+  @@index([analysisJobId])
+}
+
+model Recommendation {
+  id              String        @id @default(uuid())
+  patternResultId String
+  category        String        // E.g. "Timing", "Format", "Hashtags", "Hooks"
+  title           String
+  description     String        @db.Text
+  impactScore     ImpactLevel
+  actionableSteps Json          // Array of concrete action items
+  createdAt       DateTime      @default(now())
+
+  patternResult   PatternResult @relation(fields: [patternResultId], references: [id], onDelete: Cascade)
+
+  @@index([patternResultId])
+}
+
+model HistoricalReport {
+  id            String      @id @default(uuid())
+  userId        String
+  analysisJobId String
+  title         String
+  summary       String      @db.Text
+  pdfUrl        String?
+  exportedAt    DateTime    @default(now())
+  createdAt     DateTime    @default(now())
+
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  analysisJob   AnalysisJob @relation(fields: [analysisJobId], references: [id], onDelete: Cascade)
+
+  @@index([userId, exportedAt])
+}
